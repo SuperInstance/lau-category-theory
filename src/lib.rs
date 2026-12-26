@@ -1,8 +1,9 @@
-//! # lau-category-theory
-//!
-//! Abstract category theory in Rust — categories, functors, natural transformations,
-//! adjunctions, limits/colimits, monads, the Yoneda lemma, and an application to
-//! agent protocol composition.
+//! Finite categories as lookup tables, with checks of the category, functor,
+//! naturality, monad and triangle laws.
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
 
 pub mod adjunction;
 pub mod agent_protocol;

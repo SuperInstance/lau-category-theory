@@ -46,70 +46,51 @@ impl Functor {
 
     /// Apply the functor to an object.
     pub fn apply_obj(&self, obj: &Obj) -> Option<Obj> {
-        self.obj_map.get(&obj.0).map(|s| Obj::new(s))
+        self.obj_map.get(&obj.0).map(Obj::new)
     }
 
     /// Apply the functor to a morphism.
     pub fn apply_mor(&self, mor: &Morphism) -> Option<Morphism> {
-        self.mor_map.get(&mor.name).map(|name| {
-            let dom = self.obj_map.get(&mor.dom.0).unwrap().clone();
-            let cod = self.obj_map.get(&mor.cod.0).unwrap().clone();
-            Morphism::new(name, Obj::new(dom), Obj::new(cod))
+        let name = self.mor_map.get(&mor.name)?;
+        Some(Morphism::new(
+            name,
+            self.apply_obj(&mor.dom)?,
+            self.apply_obj(&mor.cod)?,
+        ))
+    }
+    /// Verify the first functor law: F(id_A) = id_{F(A)} for all objects A.
+    pub fn check_identity_law(&self, source: &FiniteCategory, target: &FiniteCategory) -> bool {
+        source.objects.iter().all(|obj| {
+            let Some(image) = self.apply_obj(obj) else {
+                return false;
+            };
+            target.objects.contains(&image)
+                && self.apply_mor(&Morphism::id(obj)) == Some(Morphism::id(&image))
+        })
+    }
+    /// Verify the second functor law: F(g ∘ f) = F(g) ∘ F(f).
+    /// Every morphism has an image in `target`, and composites go to
+    /// composites. Anything missing is a failure.
+    pub fn check_composition_law(&self, source: &FiniteCategory, target: &FiniteCategory) -> bool {
+        let image = |m: &Morphism| self.apply_mor(m).filter(|i| target.contains(i));
+        source.morphisms.iter().all(|f| {
+            image(f).is_some()
+                && source
+                    .morphisms
+                    .iter()
+                    .filter(|g| g.composable_with(f))
+                    .all(|g| {
+                        let Some(gf) = source.compose(g, f).and_then(|c| image(&c)) else {
+                            return false;
+                        };
+                        let (Some(fg), Some(ff)) = (image(g), image(f)) else {
+                            return false;
+                        };
+                        target.compose(&fg, &ff) == Some(gf)
+                    })
         })
     }
 
-    /// Verify the first functor law: F(id_A) = id_{F(A)} for all objects A.
-    pub fn check_identity_law(&self, source: &FiniteCategory, target: &FiniteCategory) -> bool {
-        for obj in &source.objects {
-            let id_src = Morphism::id(obj);
-            if let Some(f_id) = self.apply_mor(&id_src) {
-                let expected_id = Morphism::id(&self.apply_obj(obj).unwrap());
-                if f_id != expected_id {
-                    return false;
-                }
-            } else {
-                return false;
-            }
-        }
-        true
-    }
-
-    /// Verify the second functor law: F(g ∘ f) = F(g) ∘ F(f).
-    pub fn check_composition_law(&self, source: &FiniteCategory, target: &FiniteCategory) -> bool {
-        for f in &source.morphisms {
-            for g in &source.morphisms {
-                if !g.composable_with(f) {
-                    continue;
-                }
-                let gf = match source.compose(g, f) {
-                    Some(c) => c,
-                    None => continue,
-                };
-                let f_gf = match self.apply_mor(&gf) {
-                    Some(c) => c,
-                    None => continue,
-                };
-                let ff = match self.apply_mor(f) {
-                    Some(c) => c,
-                    None => continue,
-                };
-                let fg = match self.apply_mor(g) {
-                    Some(c) => c,
-                    None => continue,
-                };
-                let composed = match target.compose(&fg, &ff) {
-                    Some(c) => c,
-                    None => continue,
-                };
-                if composed.name != f_gf.name {
-                    return false;
-                }
-            }
-        }
-        true
-    }
-
-    /// Check both functor laws.
     pub fn is_valid_functor(&self, source: &FiniteCategory, target: &FiniteCategory) -> bool {
         self.check_identity_law(source, target) && self.check_composition_law(source, target)
     }
@@ -146,18 +127,16 @@ impl ContravariantFunctor {
     }
 
     /// Map a morphism. The resulting morphism goes in the opposite direction.
-    pub fn map_mor(&mut self, src: &Morphism, tgt: &Morphism) {
-        // Reversed: F(f: A→B) = F(f): F(B)→F(A)
-        let reversed = Morphism::new(
-            &tgt.name,
-            self.apply_obj(&src.cod).unwrap(),
-            self.apply_obj(&src.dom).unwrap(),
-        );
+    pub fn map_mor(&mut self, src: &Morphism, tgt: &Morphism) -> bool {
+        let (Some(dom), Some(cod)) = (self.apply_obj(&src.cod), self.apply_obj(&src.dom)) else {
+            return false;
+        };
+        let reversed = Morphism::new(&tgt.name, dom, cod);
         self.mor_map.insert(src.name.clone(), reversed);
+        true
     }
-
     pub fn apply_obj(&self, obj: &Obj) -> Option<Obj> {
-        self.obj_map.get(&obj.0).map(|s| Obj::new(s))
+        self.obj_map.get(&obj.0).map(Obj::new)
     }
 
     pub fn apply_mor(&self, mor: &Morphism) -> Option<&Morphism> {
@@ -166,18 +145,10 @@ impl ContravariantFunctor {
 
     /// Verify: F(id) = id, and F(g ∘ f) = F(f) ∘ F(g) (reversed order).
     pub fn check_identity_law(&self, source: &FiniteCategory) -> bool {
-        for obj in &source.objects {
-            let id_src = Morphism::id(obj);
-            if let Some(f_id) = self.apply_mor(&id_src) {
-                let expected = Morphism::id(&self.apply_obj(obj).unwrap());
-                if *f_id != expected {
-                    return false;
-                }
-            } else {
-                return false;
-            }
-        }
-        true
+        source.objects.iter().all(|obj| {
+            self.apply_obj(obj)
+                .is_some_and(|i| self.apply_mor(&Morphism::id(obj)) == Some(&Morphism::id(&i)))
+        })
     }
 }
 
@@ -266,7 +237,7 @@ mod tests {
 
         let x = Obj::new("X");
         let y = Obj::new("Y");
-        let mut cat2 = FiniteCategory::new("Target", vec![x.clone(), y.clone()]);
+        let _cat2 = FiniteCategory::new("Target", vec![x.clone(), y.clone()]);
 
         let mut contra = ContravariantFunctor::new("H", "Simple", "Target");
         contra.map_obj(&a, &x);

@@ -43,12 +43,11 @@ impl Monad {
     /// produce g >=> f : A → T(C) = μ_C ∘ T(g) ∘ f.
     pub fn kleisli_compose(&self, f: &Morphism, g: &Morphism) -> Morphism {
         Morphism::new(
-            format!("({}>=>{})", g.name, f.name),
+            format!("({}>=>{})", f.name, g.name),
             f.dom.clone(),
-            g.cod.clone(), // simplified; real Kleisli targets T(C)
+            g.cod.clone(),
         )
     }
-
     /// Bind operation: given a value in T(A) and a function A → T(B),
     /// produce T(B). This is μ_B ∘ T(f).
     pub fn bind(&self, ta: &Obj, f: &Morphism) -> Morphism {
@@ -69,111 +68,97 @@ impl Monad {
         self.multiplication.component(tta).cloned()
     }
 
-    /// Check left identity monad law: μ_A ∘ T(η_A) = id_{T(A)}.
+    /// `T A`, `T T A`, `eta_A: A -> T A` and `mu_A: T T A -> T A`, all taken
+    /// from `cat`. Components are indexed by `A`.
+    fn at(&self, cat: &FiniteCategory, a: &Obj) -> Option<(Obj, Obj, &Morphism, &Morphism)> {
+        let t = self.endofunctor.apply_obj(a)?;
+        let tt = self.endofunctor.apply_obj(&t)?;
+        let eta = self.unit.component(a)?;
+        let mu = self.multiplication.component(a)?;
+        let shaped = cat.contains(eta)
+            && cat.contains(mu)
+            && eta.dom == *a
+            && eta.cod == t
+            && mu.dom == tt
+            && mu.cod == t;
+        shaped.then_some((t, tt, eta, mu))
+    }
+
+    /// `mu_A . T eta_A = id` on `T A`, at every object. Missing data fails.
     pub fn check_left_identity(&self, cat: &FiniteCategory) -> bool {
-        for obj in &cat.objects {
-            let t_obj = match self.endofunctor.apply_obj(obj) {
-                Some(o) => o,
-                None => continue,
+        cat.objects.iter().all(|a| {
+            let Some((t, _, eta, mu)) = self.at(cat, a) else {
+                return false;
             };
-
-            let eta_a = match self.unit.component(obj) {
-                Some(m) => m,
-                None => continue,
-            };
-            let t_eta = match self.endofunctor.apply_mor(eta_a) {
-                Some(m) => m,
-                None => continue,
-            };
-
-            let mu_a = match self.multiplication.component(&t_obj) {
-                Some(m) => m,
-                None => continue,
-            };
-
-            let composed = cat.compose(mu_a, &t_eta);
-            let expected = Morphism::id(&t_obj);
-            match composed {
-                Some(c) if c == expected => {}
-                Some(_) => return false,
-                None => continue,
-            }
-        }
-        true
+            self.endofunctor
+                .apply_mor(eta)
+                .and_then(|t_eta| cat.compose(mu, &t_eta))
+                == Some(Morphism::id(&t))
+        })
     }
 
-    /// Check right identity monad law: μ_A ∘ η_{T(A)} = id_{T(A)}.
+    /// `mu_A . eta_(T A) = id` on `T A`, at every object. Missing data fails.
     pub fn check_right_identity(&self, cat: &FiniteCategory) -> bool {
-        for obj in &cat.objects {
-            let t_obj = match self.endofunctor.apply_obj(obj) {
-                Some(o) => o,
-                None => continue,
+        cat.objects.iter().all(|a| {
+            let Some((t, _, _, mu)) = self.at(cat, a) else {
+                return false;
             };
-
-            let eta_ta = match self.unit.component(&t_obj) {
-                Some(m) => m,
-                None => continue,
-            };
-
-            let mu_a = match self.multiplication.component(&t_obj) {
-                Some(m) => m,
-                None => continue,
-            };
-
-            let composed = cat.compose(mu_a, &eta_ta);
-            let expected = Morphism::id(&t_obj);
-            match composed {
-                Some(c) if c == expected => {}
-                Some(_) => return false,
-                None => continue,
-            }
-        }
-        true
+            self.unit
+                .component(&t)
+                .and_then(|eta_t| cat.compose(mu, eta_t))
+                == Some(Morphism::id(&t))
+        })
     }
 
-    /// Check associativity monad law: μ_A ∘ T(μ_A) = μ_A ∘ μ_{T(A)}.
+    /// `mu_A . T mu_A = mu_A . mu_(T A)`, at every object. Missing data fails.
     pub fn check_associativity(&self, cat: &FiniteCategory) -> bool {
-        for obj in &cat.objects {
-            let t_obj = match self.endofunctor.apply_obj(obj) {
-                Some(o) => o,
-                None => continue,
+        cat.objects.iter().all(|a| {
+            let Some((t, _, _, mu)) = self.at(cat, a) else {
+                return false;
             };
-            let tt_obj = match self.endofunctor.apply_obj(&t_obj) {
-                Some(o) => o,
-                None => continue,
-            };
-
-            let mu_a = match self.multiplication.component(&t_obj) {
-                Some(m) => m,
-                None => continue,
-            };
-            let mu_ta = match self.multiplication.component(&tt_obj) {
-                Some(m) => m,
-                None => continue,
-            };
-
-            let t_mu = match self.endofunctor.apply_mor(mu_a) {
-                Some(m) => m,
-                None => continue,
-            };
-
-            // μ_A ∘ T(μ_A)
-            let left = cat.compose(mu_a, &t_mu);
-            // μ_A ∘ μ_{T(A)}
-            let right = cat.compose(mu_a, &mu_ta);
-
-            match (left, right) {
-                (Some(l), Some(r)) if l.name == r.name => {}
-                (None, None) => {}
-                _ => return false,
-            }
-        }
-        true
+            let left = self
+                .endofunctor
+                .apply_mor(mu)
+                .and_then(|t_mu| cat.compose(mu, &t_mu));
+            let right = self
+                .multiplication
+                .component(&t)
+                .and_then(|mu_t| cat.compose(mu, mu_t));
+            left.is_some() && left == right
+        })
     }
 
-    /// Check all three monad laws.
+    /// `eta` and `mu` commute with every morphism.
+    fn check_naturality(&self, cat: &FiniteCategory) -> bool {
+        let t = |m: &Morphism| self.endofunctor.apply_mor(m);
+        cat.morphisms.iter().all(|f| {
+            let (Some((_, _, eta_a, mu_a)), Some((_, _, eta_b, mu_b))) =
+                (self.at(cat, &f.dom), self.at(cat, &f.cod))
+            else {
+                return false;
+            };
+            let Some(tf) = t(f) else {
+                return false;
+            };
+            let Some(ttf) = t(&tf) else {
+                return false;
+            };
+            let unit = cat.compose(eta_b, f);
+            let mult = cat.compose(mu_b, &ttf);
+            unit.is_some()
+                && unit == cat.compose(&tf, eta_a)
+                && mult.is_some()
+                && mult == cat.compose(&tf, mu_a)
+        })
+    }
+
+    /// `T` is a functor on a valid category, `eta` and `mu` are natural, and
+    /// the three monad laws hold.
     pub fn check_monad_laws(&self, cat: &FiniteCategory) -> bool {
-        self.check_left_identity(cat)
+        cat.is_valid_category()
+            && self.endofunctor.is_valid_functor(cat, cat)
+            && self.check_naturality(cat)
+            && self.check_left_identity(cat)
             && self.check_right_identity(cat)
             && self.check_associativity(cat)
     }
@@ -192,7 +177,8 @@ pub fn identity_monad(cat: &FiniteCategory) -> Monad {
     Monad::new("Identity", t, eta, mu)
 }
 
-/// The list/sequence monad (simplified representation).
+/// A placeholder with names only: it has no components, so the law checks fail
+/// on any category with objects.
 pub fn list_monad() -> Monad {
     let t = Functor::new("List", "Set", "Set");
     let eta = NaturalTransformation::new("η_list", "Id", "List");
@@ -200,7 +186,8 @@ pub fn list_monad() -> Monad {
     Monad::new("List", t, eta, mu)
 }
 
-/// The maybe/option monad.
+/// A placeholder with names only: it has no components, so the law checks fail
+/// on any category with objects.
 pub fn maybe_monad() -> Monad {
     let t = Functor::new("Maybe", "Set", "Set");
     let eta = NaturalTransformation::new("η_maybe", "Id", "Maybe");

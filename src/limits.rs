@@ -5,7 +5,6 @@
 
 use crate::category::{FiniteCategory, Morphism, Obj};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 // ─── Products ───────────────────────────────────────────────────────────────
 
@@ -20,41 +19,42 @@ pub struct Product {
 }
 
 impl Product {
-    pub fn new(object: Obj, proj1: Morphism, proj2: Morphism) -> Self {
-        assert!(proj1.dom == object && proj2.dom == object);
-        Product {
+    pub fn new(object: Obj, proj1: Morphism, proj2: Morphism) -> Option<Self> {
+        (proj1.dom == object && proj2.dom == object).then_some(Product {
             object,
             proj1,
             proj2,
-        }
+        })
     }
 
     /// Form the pairing morphism <f, g> for the product.
     /// Returns the name of the unique morphism Q → P.
-    pub fn pair(&self, f: &Morphism, g: &Morphism) -> Morphism {
-        assert_eq!(f.dom, g.dom);
-        assert_eq!(f.cod, self.proj1.cod);
-        assert_eq!(g.cod, self.proj2.cod);
-        Morphism::new(
+    pub fn pair(&self, f: &Morphism, g: &Morphism) -> Option<Morphism> {
+        if f.dom != g.dom || f.cod != self.proj1.cod || g.cod != self.proj2.cod {
+            return None;
+        }
+        Some(Morphism::new(
             format!("<{},{}>", f.name, g.name),
             f.dom.clone(),
             self.object.clone(),
-        )
+        ))
     }
 }
 
-/// Compute the product of two objects in a finite category.
+/// Adds a formal new object and arrows of the right shape. No universal property
+/// is checked, and the category is not valid until their composites are set.
 pub fn product(cat: &mut FiniteCategory, a: &Obj, b: &Obj) -> Product {
     let p_obj = Obj::new(format!("{}×{}", a.0, b.0));
+    cat.add_object(&p_obj);
     let p1 = cat.add_morphism(format!("π₁_{}{}", a.0, b.0), &p_obj, a);
     let p2 = cat.add_morphism(format!("π₂_{}{}", a.0, b.0), &p_obj, b);
 
     // Register the product object
-    if !cat.objects.contains(&p_obj) {
-        cat.objects.push(p_obj.clone());
+    Product {
+        object: p_obj,
+        proj1: p1,
+        proj2: p2,
     }
-
-    Product::new(p_obj, p1, p2)
 }
 
 // ─── Coproducts ─────────────────────────────────────────────────────────────
@@ -69,35 +69,36 @@ pub struct Coproduct {
 }
 
 impl Coproduct {
-    pub fn new(object: Obj, inj1: Morphism, inj2: Morphism) -> Self {
-        assert!(inj1.cod == object && inj2.cod == object);
-        Coproduct { object, inj1, inj2 }
+    pub fn new(object: Obj, inj1: Morphism, inj2: Morphism) -> Option<Self> {
+        (inj1.cod == object && inj2.cod == object).then_some(Coproduct { object, inj1, inj2 })
     }
 
     /// Form the copairing morphism [f, g] for the coproduct.
-    pub fn copair(&self, f: &Morphism, g: &Morphism) -> Morphism {
-        assert_eq!(f.cod, g.cod);
-        assert_eq!(f.dom, self.inj1.dom);
-        assert_eq!(g.dom, self.inj2.dom);
-        Morphism::new(
+    pub fn copair(&self, f: &Morphism, g: &Morphism) -> Option<Morphism> {
+        if f.cod != g.cod || f.dom != self.inj1.dom || g.dom != self.inj2.dom {
+            return None;
+        }
+        Some(Morphism::new(
             format!("[{},{}]", f.name, g.name),
             self.object.clone(),
             f.cod.clone(),
-        )
+        ))
     }
 }
 
-/// Compute the coproduct of two objects.
+/// Adds a formal new object and arrows of the right shape. No universal property
+/// is checked, and the category is not valid until their composites are set.
 pub fn coproduct(cat: &mut FiniteCategory, a: &Obj, b: &Obj) -> Coproduct {
     let c_obj = Obj::new(format!("{}+{}", a.0, b.0));
+    cat.add_object(&c_obj);
     let i1 = cat.add_morphism(format!("i₁_{}{}", a.0, b.0), a, &c_obj);
     let i2 = cat.add_morphism(format!("i₂_{}{}", a.0, b.0), b, &c_obj);
 
-    if !cat.objects.contains(&c_obj) {
-        cat.objects.push(c_obj.clone());
+    Coproduct {
+        object: c_obj,
+        inj1: i1,
+        inj2: i2,
     }
-
-    Coproduct::new(c_obj, i1, i2)
 }
 
 // ─── Equalizers ─────────────────────────────────────────────────────────────
@@ -129,17 +130,17 @@ impl Equalizer {
     }
 }
 
-/// Compute the equalizer of two parallel morphisms.
-pub fn equalizer(cat: &mut FiniteCategory, f: &Morphism, g: &Morphism) -> Equalizer {
-    assert!(f.dom == g.dom && f.cod == g.cod);
+/// Adds a formal new object and arrows of the right shape. No universal property
+/// is checked, and the category is not valid until their composites are set.
+pub fn equalizer(cat: &mut FiniteCategory, f: &Morphism, g: &Morphism) -> Option<Equalizer> {
+    if f.dom != g.dom || f.cod != g.cod {
+        return None;
+    }
     let e_obj = Obj::new(format!("Eq({},{})", f.name, g.name));
+    cat.add_object(&e_obj);
     let eq_mor = cat.add_morphism(format!("eq_{}_{}", f.name, g.name), &e_obj, &f.dom);
 
-    if !cat.objects.contains(&e_obj) {
-        cat.objects.push(e_obj.clone());
-    }
-
-    Equalizer::new(e_obj, eq_mor)
+    Some(Equalizer::new(e_obj, eq_mor))
 }
 
 // ─── Pullbacks ──────────────────────────────────────────────────────────────
@@ -164,15 +165,13 @@ impl Pullback {
     }
 }
 
-/// Compute a pullback.
+/// Adds a formal new object and arrows of the right shape. No universal property
+/// is checked, and the category is not valid until their composites are set.
 pub fn pullback(cat: &mut FiniteCategory, f: &Morphism, g: &Morphism) -> Pullback {
     let p_obj = Obj::new(format!("Pb({},{})", f.name, g.name));
+    cat.add_object(&p_obj);
     let p1 = cat.add_morphism(format!("pb₁_{}_{}", f.name, g.name), &p_obj, &f.dom);
     let p2 = cat.add_morphism(format!("pb₂_{}_{}", f.name, g.name), &p_obj, &g.dom);
-
-    if !cat.objects.contains(&p_obj) {
-        cat.objects.push(p_obj.clone());
-    }
 
     Pullback {
         object: p_obj,
@@ -202,15 +201,13 @@ impl Pushout {
     }
 }
 
-/// Compute a pushout.
+/// Adds a formal new object and arrows of the right shape. No universal property
+/// is checked, and the category is not valid until their composites are set.
 pub fn pushout(cat: &mut FiniteCategory, f: &Morphism, g: &Morphism) -> Pushout {
     let po_obj = Obj::new(format!("Po({},{})", f.name, g.name));
+    cat.add_object(&po_obj);
     let i1 = cat.add_morphism(format!("po₁_{}_{}", f.name, g.name), &f.cod, &po_obj);
     let i2 = cat.add_morphism(format!("po₂_{}_{}", f.name, g.name), &g.cod, &po_obj);
-
-    if !cat.objects.contains(&po_obj) {
-        cat.objects.push(po_obj.clone());
-    }
 
     Pushout {
         object: po_obj,
@@ -244,7 +241,7 @@ mod tests {
         let prod = product(&mut cat, &a, &b);
         let f = Morphism::new("f", q.clone(), a);
         let g = Morphism::new("g", q.clone(), b);
-        let pair = prod.pair(&f, &g);
+        let pair = prod.pair(&f, &g).unwrap();
         assert_eq!(pair.dom, q);
         assert_eq!(pair.cod, prod.object);
     }
@@ -269,7 +266,7 @@ mod tests {
         let coprod = coproduct(&mut cat, &a, &b);
         let f = Morphism::new("f", a, c.clone());
         let g = Morphism::new("g", b, c.clone());
-        let copair = coprod.copair(&f, &g);
+        let copair = coprod.copair(&f, &g).unwrap();
         assert_eq!(copair.dom, coprod.object);
         assert_eq!(copair.cod, c);
     }
@@ -281,7 +278,7 @@ mod tests {
         let mut cat = FiniteCategory::new("Eq", vec![a.clone(), b.clone()]);
         let f = cat.add_morphism("f", &a, &b);
         let g = cat.add_morphism("g", &a, &b);
-        let eq = equalizer(&mut cat, &f, &g);
+        let eq = equalizer(&mut cat, &f, &g).unwrap();
         assert_eq!(eq.object, Obj::new("Eq(f,g)"));
         assert_eq!(eq.equalizer_morphism.cod, a);
     }
