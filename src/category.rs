@@ -3,10 +3,10 @@
 //! A category consists of objects, morphisms between objects, an identity morphism
 //! for each object, and associative composition of compatible morphisms.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::hash::Hash;
-use std::collections::HashMap;
 
 /// A label for an object in a category. We use string identifiers for simplicity
 /// while remaining fully general.
@@ -14,7 +14,9 @@ use std::collections::HashMap;
 pub struct Obj(pub String);
 
 impl Obj {
-    pub fn new(s: impl Into<String>) -> Self { Obj(s.into()) }
+    pub fn new(s: impl Into<String>) -> Self {
+        Obj(s.into())
+    }
 }
 
 impl std::fmt::Display for Obj {
@@ -33,7 +35,11 @@ pub struct Morphism {
 
 impl Morphism {
     pub fn new(name: impl Into<String>, dom: Obj, cod: Obj) -> Self {
-        Morphism { name: name.into(), dom, cod }
+        Morphism {
+            name: name.into(),
+            dom,
+            cod,
+        }
     }
 
     /// Identity morphism for an object.
@@ -55,6 +61,31 @@ impl std::fmt::Display for Morphism {
 }
 
 /// A concrete finite category defined by its objects, morphisms, and composition table.
+/// JSON object keys must be strings, so the table is saved as a list of triples.
+mod pairs {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::{BTreeMap, HashMap};
+
+    type Table = HashMap<(String, String), String>;
+
+    pub fn serialize<S: Serializer>(table: &Table, s: S) -> Result<S::Ok, S::Error> {
+        let sorted: BTreeMap<_, _> = table.iter().collect();
+        let list: Vec<_> = sorted.iter().map(|((a, b), c)| (a, b, c)).collect();
+        list.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Table, D::Error> {
+        let list = Vec::<(String, String, String)>::deserialize(d)?;
+        let mut table = Table::new();
+        for (a, b, c) in list {
+            if table.insert((a, b), c).is_some() {
+                return Err(serde::de::Error::custom("a composite is listed twice"));
+            }
+        }
+        Ok(table)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FiniteCategory {
     pub name: String,
@@ -62,12 +93,13 @@ pub struct FiniteCategory {
     pub morphisms: Vec<Morphism>,
     /// Composition table: (f.name, g.name) → h means f ∘ g = h.
     /// The composite h must have dom = g.dom and cod = f.cod.
+    #[serde(with = "pairs")]
     composition: HashMap<(String, String), String>,
 }
 
 impl FiniteCategory {
     pub fn new(name: impl Into<String>, objects: Vec<Obj>) -> Self {
-        let mut morphisms: Vec<Morphism> = objects.iter().map(|o| Morphism::id(o)).collect();
+        let morphisms: Vec<Morphism> = objects.iter().map(Morphism::id).collect();
         FiniteCategory {
             name: name.into(),
             objects,
@@ -77,17 +109,37 @@ impl FiniteCategory {
     }
 
     /// Add a morphism. Returns the added morphism handle.
+    /// Add an object and its identity, if it is not there already.
+    pub fn add_object(&mut self, obj: &Obj) {
+        if !self.objects.contains(obj) {
+            self.objects.push(obj.clone());
+            self.morphisms.push(Morphism::id(obj));
+        }
+    }
+
     pub fn add_morphism(&mut self, name: impl Into<String>, dom: &Obj, cod: &Obj) -> Morphism {
         let m = Morphism::new(name, dom.clone(), cod.clone());
-        self.morphisms.push(m.clone());
+        if !self.morphisms.contains(&m) {
+            self.morphisms.push(m.clone());
+        }
         m
     }
 
     /// Define composition: `first ∘ second = result`.
-    pub fn set_composition(&mut self, first: &Morphism, second: &Morphism, result: &Morphism) {
-        assert!(first.dom == second.cod, "Composition domain mismatch");
-        assert!(result.dom == second.dom && result.cod == first.cod, "Result morphism shape mismatch");
-        self.composition.insert((first.name.clone(), second.name.clone()), result.name.clone());
+    pub fn set_composition(
+        &mut self,
+        first: &Morphism,
+        second: &Morphism,
+        result: &Morphism,
+    ) -> bool {
+        if first.dom != second.cod || result.dom != second.dom || result.cod != first.cod {
+            return false;
+        }
+        self.composition.insert(
+            (first.name.clone(), second.name.clone()),
+            result.name.clone(),
+        );
+        true
     }
 
     /// Compose two morphisms: `first ∘ second`.
@@ -113,51 +165,71 @@ impl FiniteCategory {
     }
 
     /// Verify identity laws: `id ∘ f = f` and `f ∘ id = f` for all morphisms f.
-    pub fn check_identity_laws(&self) -> bool {
+    /// Morphisms by name, or `None` if a name is used twice, an end is not an
+    /// object, an object is listed twice or an object has no identity.
+    fn index(&self) -> Option<HashMap<&str, &Morphism>> {
+        let objects: HashSet<&Obj> = self.objects.iter().collect();
+        if objects.len() != self.objects.len() {
+            return None;
+        }
+        let mut names = HashMap::new();
         for m in &self.morphisms {
-            let id_dom = Morphism::id(&m.dom);
-            let id_cod = Morphism::id(&m.cod);
-            // id_cod ∘ m = m
-            if let Some(comp) = self.compose(&id_cod, m) {
-                if comp != *m { return false; }
-            }
-            // m ∘ id_dom = m
-            if let Some(comp) = self.compose(m, &id_dom) {
-                if comp != *m { return false; }
+            let ends_known = objects.contains(&m.dom) && objects.contains(&m.cod);
+            if !ends_known || names.insert(m.name.as_str(), m).is_some() {
+                return None;
             }
         }
-        true
+        let identities = self
+            .objects
+            .iter()
+            .all(|o| names.get(Morphism::id(o).name.as_str()) == Some(&&Morphism::id(o)));
+        identities.then_some(names)
     }
 
-    /// Check associativity for all triples of composable morphisms.
+    /// Whether `m` is one of this category's morphisms, with these ends.
+    pub fn contains(&self, m: &Morphism) -> bool {
+        self.morphisms.contains(m)
+    }
+
+    /// Every object has its identity, and composing with it changes nothing.
+    pub fn check_identity_laws(&self) -> bool {
+        self.index().is_some()
+            && self.morphisms.iter().all(|m| {
+                self.compose(&Morphism::id(&m.cod), m).as_ref() == Some(m)
+                    && self.compose(m, &Morphism::id(&m.dom)).as_ref() == Some(m)
+            })
+    }
+
+    /// Every composable pair has a composite in the category, and composition
+    /// is associative. A missing composite is a failure.
     pub fn check_associativity(&self) -> bool {
-        for f in &self.morphisms {
-            for g in &self.morphisms {
-                if f.dom != g.cod { continue; }
-                for h in &self.morphisms {
-                    if g.dom != h.cod { continue; }
-                    // (f ∘ g) ∘ h = f ∘ (g ∘ h)
-                    let fg = match self.compose(f, g) {
-                        Some(c) => c,
-                        None => continue,
-                    };
-                    let gh = match self.compose(g, h) {
-                        Some(c) => c,
-                        None => continue,
-                    };
-                    let left = self.compose(&fg, h);
-                    let right = self.compose(f, &gh);
-                    match (left, right) {
-                        (Some(l), Some(r)) if l.name == r.name => {}
-                        _ => return false,
-                    }
-                }
-            }
+        let Some(names) = self.index() else {
+            return false;
+        };
+        let composite = |f: &Morphism, g: &Morphism| {
+            self.compose(f, g)
+                .filter(|c| names.get(c.name.as_str()) == Some(&c))
+        };
+        let mut into: HashMap<&Obj, Vec<&Morphism>> = HashMap::new();
+        for m in &self.morphisms {
+            into.entry(&m.cod).or_default().push(m);
         }
-        true
+        let before = |m: &Morphism| into.get(&m.dom).cloned().unwrap_or_default();
+        self.morphisms.iter().all(|f| {
+            before(f).into_iter().all(|g| {
+                let Some(fg) = composite(f, g) else {
+                    return false;
+                };
+                before(g).into_iter().all(|h| {
+                    let Some(gh) = composite(g, h) else {
+                        return false;
+                    };
+                    matches!((composite(&fg, h), composite(f, &gh)), (Some(l), Some(r)) if l == r)
+                })
+            })
+        })
     }
 
-    /// Full category axiom check.
     pub fn is_valid_category(&self) -> bool {
         self.check_identity_laws() && self.check_associativity()
     }
@@ -169,20 +241,41 @@ pub fn trivial_category() -> FiniteCategory {
     FiniteCategory::new("Trivial", vec![obj])
 }
 
-/// Build the category of sets with at most 3 elements (finite approximation).
-/// This is useful for testing.
-pub fn finite_set_category(name: &str, n: usize) -> FiniteCategory {
+/// Largest `n` accepted by [`finite_set_category`].
+pub const MAX_FINITE_SET_CATEGORY: usize = 64;
+
+/// The category with objects `Set0..=Set{n}` and exactly one arrow from each
+/// object to each other one. Despite the name, this is not the category of
+/// finite sets and functions. `None` if `n` is above
+/// [`MAX_FINITE_SET_CATEGORY`].
+pub fn finite_set_category(name: &str, n: usize) -> Option<FiniteCategory> {
+    if n > MAX_FINITE_SET_CATEGORY {
+        return None;
+    }
     let objects: Vec<Obj> = (0..=n).map(|i| Obj::new(format!("Set{}", i))).collect();
     let mut cat = FiniteCategory::new(name, objects.clone());
-    // Add some morphisms for testing
+    let mut arrows = Vec::new();
     for (i, dom) in objects.iter().enumerate() {
+        let mut row = Vec::new();
         for (j, cod) in objects.iter().enumerate() {
-            if i != j {
-                cat.add_morphism(format!("f_{}_{}", i, j), dom, cod);
+            row.push(if i == j {
+                Morphism::id(dom)
+            } else {
+                cat.add_morphism(format!("f_{}_{}", i, j), dom, cod)
+            });
+        }
+        arrows.push(row);
+    }
+    for i in 0..=n {
+        for j in 0..=n {
+            for k in 0..=n {
+                if i != j && j != k {
+                    cat.set_composition(&arrows[j][k], &arrows[i][j], &arrows[i][k]);
+                }
             }
         }
     }
-    cat
+    Some(cat)
 }
 
 #[cfg(test)]
@@ -262,7 +355,10 @@ mod tests {
         let b = Obj::new("B");
         let c = Obj::new("C");
         let d = Obj::new("D");
-        let mut cat = FiniteCategory::new("AssocTest", vec![a.clone(), b.clone(), c.clone(), d.clone()]);
+        let mut cat = FiniteCategory::new(
+            "AssocTest",
+            vec![a.clone(), b.clone(), c.clone(), d.clone()],
+        );
 
         let f = cat.add_morphism("f", &a, &b);
         let g = cat.add_morphism("g", &b, &c);

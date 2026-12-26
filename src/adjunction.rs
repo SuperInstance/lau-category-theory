@@ -6,14 +6,15 @@
 //! - G : D → C (right adjoint)
 //! - η : Id_C ⇒ G∘F (unit)
 //! - ε : F∘G ⇒ Id_D (counit)
+//!
 //! such that:
 //!   εF ∘ Fη = id_F  (left triangle)
 //!   Gε ∘ ηG = id_G  (right triangle)
 
-use serde::{Serialize, Deserialize};
-use crate::category::{FiniteCategory, Obj, Morphism};
+use crate::category::{FiniteCategory, Morphism};
 use crate::functor::Functor;
 use crate::natural_transformation::NaturalTransformation;
+use serde::{Deserialize, Serialize};
 
 /// An adjunction between two functors.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,13 +58,13 @@ impl Adjunction {
             };
             let f_eta_x = match self.left_adj.apply_mor(eta_x) {
                 Some(m) => m,
-                None => continue, // Might not be in composition table
+                None => return false,
             };
 
             // ε_{F(X)}
             let epsilon_fx = match self.counit.component(&f_obj) {
                 Some(m) => m,
-                None => continue,
+                None => return false,
             };
 
             // ε_{F(X)} ∘ F(η_X) should equal id_{F(X)}
@@ -72,7 +73,7 @@ impl Adjunction {
             match composed {
                 Some(c) if c == expected => {}
                 Some(_) => return false,
-                None => continue, // undefined composition
+                None => return false,
             }
         }
         true
@@ -89,17 +90,17 @@ impl Adjunction {
             // η_{G(Y)}
             let eta_gy = match self.unit.component(&g_obj) {
                 Some(m) => m,
-                None => continue,
+                None => return false,
             };
 
             // G(ε_Y)
             let epsilon_y = match self.counit.component(obj) {
                 Some(m) => m,
-                None => continue,
+                None => return false,
             };
             let g_epsilon_y = match self.right_adj.apply_mor(epsilon_y) {
                 Some(m) => m,
-                None => continue,
+                None => return false,
             };
 
             // G(ε_Y) ∘ η_{G(Y)} should equal id_{G(Y)}
@@ -108,14 +109,18 @@ impl Adjunction {
             match composed {
                 Some(c) if c == expected => {}
                 Some(_) => return false,
-                None => continue,
+                None => return false,
             }
         }
         true
     }
 
     /// Check both triangle identities.
-    pub fn check_triangle_identities(&self, cat_c: &FiniteCategory, cat_d: &FiniteCategory) -> bool {
+    pub fn check_triangle_identities(
+        &self,
+        cat_c: &FiniteCategory,
+        cat_d: &FiniteCategory,
+    ) -> bool {
         self.check_left_triangle(cat_c, cat_d) && self.check_right_triangle(cat_c, cat_d)
     }
 }

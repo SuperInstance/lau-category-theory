@@ -5,11 +5,11 @@
 //! format + behavior contract) is a morphism, and protocol composition is
 //! morphism composition.
 
-use serde::{Serialize, Deserialize};
-use crate::category::{FiniteCategory, Obj, Morphism};
+use crate::category::{FiniteCategory, Morphism, Obj};
 use crate::functor::Functor;
+use crate::limits::{coproduct, product, Coproduct, Product};
 use crate::monad::Monad;
-use crate::limits::{Product, Coproduct, product, coproduct};
+use serde::{Deserialize, Serialize};
 
 /// An agent in the system, identified by name and role.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -20,7 +20,10 @@ pub struct Agent {
 
 impl Agent {
     pub fn new(name: impl Into<String>, role: impl Into<String>) -> Self {
-        Agent { name: name.into(), role: role.into() }
+        Agent {
+            name: name.into(),
+            role: role.into(),
+        }
     }
 
     pub fn to_obj(&self) -> Obj {
@@ -56,7 +59,11 @@ impl Protocol {
     }
 
     pub fn to_morphism(&self) -> Morphism {
-        Morphism::new(&self.name, Obj::new(&self.from_agent), Obj::new(&self.to_agent))
+        Morphism::new(
+            &self.name,
+            Obj::new(&self.from_agent),
+            Obj::new(&self.to_agent),
+        )
     }
 }
 
@@ -80,9 +87,7 @@ impl AgentCategory {
     /// Register an agent in the category.
     pub fn add_agent(&mut self, agent: Agent) {
         let obj = agent.to_obj();
-        if !self.category.objects.contains(&obj) {
-            self.category.objects.push(obj);
-        }
+        self.category.add_object(&obj);
         self.agents.push(agent);
     }
 
@@ -96,15 +101,16 @@ impl AgentCategory {
 
     /// Compose two protocols: if protocol A goes from agent X to Y,
     /// and protocol B goes from Y to Z, then the composite B∘A goes from X to Z.
+    /// `None` if `first` does not end where `second` starts.
     pub fn compose_protocols(
         &mut self,
         first: &Protocol,
         second: &Protocol,
         name: impl Into<String>,
-    ) -> Protocol {
-        assert_eq!(first.to_agent, second.from_agent,
-            "Protocols don't chain: {} ends at {}, but {} starts at {}",
-            first.name, first.to_agent, second.name, second.from_agent);
+    ) -> Option<Protocol> {
+        if first.to_agent != second.from_agent {
+            return None;
+        }
 
         let composite = Protocol::new(
             name,
@@ -122,7 +128,7 @@ impl AgentCategory {
         self.category.set_composition(&s_mor, &f_mor, &mor);
 
         self.protocols.push(composite.clone());
-        composite
+        Some(composite)
     }
 
     /// A pipeline of agents and protocols forms a monad-like structure:
@@ -198,14 +204,12 @@ mod tests {
         let p1 = Protocol::new("request", &alice, &bob, "JSON", "send");
         let p2 = Protocol::new("forward", &bob, &carol, "JSON", "relay");
 
-        let m1 = cat.add_protocol(p1);
-        let m2 = cat.add_protocol(p2);
+        let _m1 = cat.add_protocol(p1);
+        let _m2 = cat.add_protocol(p2);
 
-        let composite = cat.compose_protocols(
-            &cat.protocols[0].clone(),
-            &cat.protocols[1].clone(),
-            "pipe",
-        );
+        let composite = cat
+            .compose_protocols(&cat.protocols[0].clone(), &cat.protocols[1].clone(), "pipe")
+            .unwrap();
 
         assert_eq!(composite.from_agent, "Alice");
         assert_eq!(composite.to_agent, "Carol");
@@ -265,11 +269,15 @@ mod tests {
         cat.add_protocol(p2);
         cat.add_protocol(p3);
 
-        let comp1 = cat.compose_protocols(&cat.protocols[0].clone(), &cat.protocols[1].clone(), "p2p1");
+        let comp1 = cat
+            .compose_protocols(&cat.protocols[0].clone(), &cat.protocols[1].clone(), "p2p1")
+            .unwrap();
         assert_eq!(comp1.from_agent, "A");
         assert_eq!(comp1.to_agent, "C");
 
-        let comp2 = cat.compose_protocols(&comp1, &cat.protocols[2].clone(), "full_pipe");
+        let comp2 = cat
+            .compose_protocols(&comp1, &cat.protocols[2].clone(), "full_pipe")
+            .unwrap();
         assert_eq!(comp2.from_agent, "A");
         assert_eq!(comp2.to_agent, "D");
     }

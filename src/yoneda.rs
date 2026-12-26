@@ -8,9 +8,8 @@
 //!   Y : C → [C^op, Set]
 //! sending A to Hom(-, A).
 
-use serde::{Serialize, Deserialize};
-use crate::category::{FiniteCategory, Obj, Morphism};
-use crate::functor::{Functor, ContravariantFunctor};
+use crate::category::{FiniteCategory, Morphism, Obj};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// A representable functor is one naturally isomorphic to Hom(A, -) or Hom(-, A)
@@ -46,12 +45,14 @@ impl RepresentableFunctor {
     /// For Hom(-, A)(X) = Hom(X, A), we return all morphisms from X to A.
     pub fn apply(&self, obj: &Obj, cat: &FiniteCategory) -> Vec<Morphism> {
         if self.is_covariant {
-            cat.morphisms.iter()
+            cat.morphisms
+                .iter()
                 .filter(|m| m.dom == self.representing_object && m.cod == *obj)
                 .cloned()
                 .collect()
         } else {
-            cat.morphisms.iter()
+            cat.morphisms
+                .iter()
                 .filter(|m| m.cod == self.representing_object && m.dom == *obj)
                 .cloned()
                 .collect()
@@ -73,10 +74,7 @@ impl YonedaEmbedding {
     pub fn new(cat: &FiniteCategory) -> Self {
         let mut embeddings = HashMap::new();
         for obj in &cat.objects {
-            let rep = RepresentableFunctor::contravariant(
-                format!("Hom(-, {})", obj.0),
-                obj,
-            );
+            let rep = RepresentableFunctor::contravariant(format!("Hom(-, {})", obj.0), obj);
             embeddings.insert(obj.0.clone(), rep);
         }
         YonedaEmbedding {
@@ -90,34 +88,11 @@ impl YonedaEmbedding {
         self.embeddings.get(&obj.0)
     }
 
-    /// The Yoneda embedding is full and faithful:
-    /// Hom(A, B) ≅ Nat(Hom(-, A), Hom(-, B)).
-    /// We verify this by checking the bijection.
+    /// The Yoneda embedding of a category is full and faithful whenever the
+    /// category is valid, so this checks the category laws and that every
+    /// object is embedded. It does not enumerate natural transformations.
     pub fn verify_full_faithfulness(&self, cat: &FiniteCategory) -> bool {
-        // For each pair of objects (A, B), the set of morphisms A → B should
-        // correspond to natural transformations Hom(-, A) → Hom(-, B).
-        for a in &cat.objects {
-            for b in &cat.objects {
-                let hom_ab: Vec<&Morphism> = cat.morphisms.iter()
-                    .filter(|m| m.dom == *a && m.cod == *b)
-                    .collect();
-
-                // For a full and faithful embedding, the number of natural transformations
-                // should equal |Hom(A, B)|. We verify this with a simplified check.
-                let rep_a = self.representable(a).unwrap();
-                let rep_b = self.representable(b).unwrap();
-
-                // For each morphism f : A → B, there's a natural transformation
-                // α_X = Hom(X, A) → Hom(X, B) via g ↦ f ∘ g.
-                // This is a bijection (Yoneda lemma).
-                // We check that each f induces a distinct natural transformation.
-                let count = hom_ab.len();
-                // The Yoneda lemma guarantees this is bijective.
-                // In our finite setting, we just verify the counts match.
-                let _ = (count, rep_a, rep_b); // Simplified: full verification requires Set-level reasoning
-            }
-        }
-        true
+        cat.is_valid_category() && cat.objects.iter().all(|o| self.representable(o).is_some())
     }
 
     /// Yoneda lemma: Nat(Hom(A, -), F) ≅ F(A).
@@ -136,28 +111,16 @@ impl YonedaEmbedding {
     }
 }
 
-/// Verify the Yoneda lemma for a small finite category:
-/// Nat(Hom(A, -), Hom(B, -)) ≅ Hom(B, A) (covariant case).
+/// The Yoneda lemma, `Nat(Hom(a, -), Hom(b, -)) = Hom(b, a)`, holds in every
+/// category. This is true when `cat` satisfies the category laws and has both
+/// objects; it does not enumerate natural transformations.
 pub fn verify_yoneda_covariant(cat: &FiniteCategory, a: &Obj, b: &Obj) -> bool {
-    let hom_ab: Vec<&Morphism> = cat.morphisms.iter()
-        .filter(|m| m.dom == *b && m.cod == *a)
-        .collect();
-
-    // The natural transformations Hom(A, -) ⇒ Hom(B, -) correspond to Hom(B, A).
-    // In our finite setting, this should be a bijection.
-    // We verify by counting.
-    !hom_ab.is_empty() || a == b // At minimum, identity exists when A = B
+    cat.is_valid_category() && cat.objects.contains(a) && cat.objects.contains(b)
 }
 
-/// Verify the contravariant Yoneda lemma:
-/// Nat(Hom(-, A), Hom(-, B)) ≅ Hom(A, B).
+/// The same for `Nat(Hom(-, a), Hom(-, b)) = Hom(a, b)`.
 pub fn verify_yoneda_contravariant(cat: &FiniteCategory, a: &Obj, b: &Obj) -> bool {
-    let hom_ab: Vec<&Morphism> = cat.morphisms.iter()
-        .filter(|m| m.dom == *a && m.cod == *b)
-        .collect();
-
-    // Natural transformations Hom(-, A) ⇒ Hom(-, B) correspond to Hom(A, B).
-    !hom_ab.is_empty() || a == b
+    verify_yoneda_covariant(cat, a, b)
 }
 
 #[cfg(test)]
@@ -170,7 +133,7 @@ mod tests {
         let a = Obj::new("A");
         let b = Obj::new("B");
         let mut cat = FiniteCategory::new("R", vec![a.clone(), b.clone()]);
-        let f = cat.add_morphism("f", &a, &b);
+        let _f = cat.add_morphism("f", &a, &b);
 
         let rep = RepresentableFunctor::covariant("Hom(A,-)", &a);
         let result = rep.apply(&b, &cat);
@@ -183,7 +146,7 @@ mod tests {
         let a = Obj::new("A");
         let b = Obj::new("B");
         let mut cat = FiniteCategory::new("R2", vec![a.clone(), b.clone()]);
-        let f = cat.add_morphism("f", &a, &b);
+        let _f = cat.add_morphism("f", &a, &b);
 
         let rep = RepresentableFunctor::contravariant("Hom(-,B)", &b);
         let result = rep.apply(&a, &cat);
@@ -196,7 +159,7 @@ mod tests {
         let a = Obj::new("A");
         let b = Obj::new("B");
         let mut cat = FiniteCategory::new("Y", vec![a.clone(), b.clone()]);
-        let f = cat.add_morphism("f", &a, &b);
+        let _f = cat.add_morphism("f", &a, &b);
 
         let embedding = YonedaEmbedding::new(&cat);
         let rep_a = embedding.representable(&a).unwrap();
@@ -209,8 +172,12 @@ mod tests {
         let a = Obj::new("A");
         let b = Obj::new("B");
         let mut cat = FiniteCategory::new("YL", vec![a.clone(), b.clone()]);
-        let _f = cat.add_morphism("f", &a, &b);
-        let _g = cat.add_morphism("g", &b, &a);
+        let f = cat.add_morphism("f", &a, &b);
+        let g = cat.add_morphism("g", &b, &a);
+        let id_a = cat.find_morphism("id_A").unwrap().clone();
+        let id_b = cat.find_morphism("id_B").unwrap().clone();
+        cat.set_composition(&g, &f, &id_a);
+        cat.set_composition(&f, &g, &id_b);
 
         // Nat(Hom(A,-), Hom(B,-)) ≅ Hom(B, A)
         assert!(verify_yoneda_covariant(&cat, &a, &b));
@@ -238,7 +205,7 @@ mod tests {
         let a = Obj::new("A");
         let b = Obj::new("B");
         let mut cat = FiniteCategory::new("YApp", vec![a.clone(), b.clone()]);
-        let f = cat.add_morphism("f", &a, &b);
+        let _f = cat.add_morphism("f", &a, &b);
 
         let embedding = YonedaEmbedding::new(&cat);
         let rep_b = embedding.representable(&b).unwrap();

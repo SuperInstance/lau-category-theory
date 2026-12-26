@@ -4,9 +4,9 @@
 //! object X in C a morphism α_X : F(X) → G(X) such that for every f : X → Y,
 //! α_Y ∘ F(f) = G(f) ∘ α_X (the naturality square).
 
-use serde::{Serialize, Deserialize};
-use crate::category::{FiniteCategory, Obj, Morphism};
+use crate::category::{FiniteCategory, Morphism, Obj};
 use crate::functor::Functor;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// A natural transformation between two functors.
@@ -20,7 +20,11 @@ pub struct NaturalTransformation {
 }
 
 impl NaturalTransformation {
-    pub fn new(name: impl Into<String>, source_fun: impl Into<String>, target_fun: impl Into<String>) -> Self {
+    pub fn new(
+        name: impl Into<String>,
+        source_fun: impl Into<String>,
+        target_fun: impl Into<String>,
+    ) -> Self {
         NaturalTransformation {
             name: name.into(),
             source_functor: source_fun.into(),
@@ -48,71 +52,58 @@ impl NaturalTransformation {
         f_functor: &Functor,
         g_functor: &Functor,
     ) -> bool {
-        for mor in &source_cat.morphisms {
-            let alpha_x = match self.component(&mor.dom) {
-                Some(m) => m,
-                None => continue,
-            };
-            let alpha_y = match self.component(&mor.cod) {
-                Some(m) => m,
-                None => continue,
-            };
-
-            let f_of_mor = match f_functor.apply_mor(mor) {
-                Some(m) => m,
-                None => continue,
-            };
-            let g_of_mor = match g_functor.apply_mor(mor) {
-                Some(m) => m,
-                None => continue,
-            };
-
-            // α_Y ∘ F(f)
-            let left = target_cat.compose(alpha_y, &f_of_mor);
-            // G(f) ∘ α_X
-            let right = target_cat.compose(&g_of_mor, alpha_x);
-
-            match (left, right) {
-                (Some(l), Some(r)) if l.name == r.name => {}
-                (None, None) => {} // Both undefined might be acceptable
-                _ => return false,
-            }
-        }
-        true
+        // Each component must be an arrow of the target from F x to G x.
+        let component = |x: &Obj| {
+            self.component(x).filter(|a| {
+                target_cat.contains(a)
+                    && f_functor.apply_obj(x).as_ref() == Some(&a.dom)
+                    && g_functor.apply_obj(x).as_ref() == Some(&a.cod)
+            })
+        };
+        source_cat.objects.iter().all(|x| component(x).is_some())
+            && source_cat.morphisms.iter().all(|mor| {
+                let (Some(alpha_x), Some(alpha_y), Some(f_mor), Some(g_mor)) = (
+                    component(&mor.dom),
+                    component(&mor.cod),
+                    f_functor.apply_mor(mor),
+                    g_functor.apply_mor(mor),
+                ) else {
+                    return false;
+                };
+                let left = target_cat.compose(alpha_y, &f_mor);
+                left.is_some() && left == target_cat.compose(&g_mor, alpha_x)
+            })
     }
-
     /// Vertical composition: given α : F ⇒ G and β : G ⇒ H, produce β ∘ α : F ⇒ H.
     pub fn vertical_compose(
         &self,
         other: &NaturalTransformation,
         source_cat: &FiniteCategory,
         target_cat: &FiniteCategory,
-        f_functor: &Functor,
-        h_functor: &Functor,
+        _f_functor: &Functor,
+        _h_functor: &Functor,
     ) -> Result<NaturalTransformation, String> {
         if self.target_functor != other.source_functor {
             return Err("Functors don't line up for vertical composition".into());
         }
         let name = format!("{}∘{}", other.name, self.name);
-        let mut result = NaturalTransformation::new(name, &self.source_functor, &other.target_functor);
+        let mut result =
+            NaturalTransformation::new(name, &self.source_functor, &other.target_functor);
         for obj in &source_cat.objects {
-            let alpha = self.component(obj);
-            let beta = other.component(obj);
-            match (alpha, beta) {
-                (Some(a), Some(b)) => {
-                    if let Some(comp) = target_cat.compose(b, a) {
-                        result.set_component(obj, comp);
-                    }
-                }
-                _ => {}
-            }
+            let composite = match (self.component(obj), other.component(obj)) {
+                (Some(a), Some(b)) => target_cat.compose(b, a),
+                _ => None,
+            };
+            let Some(composite) = composite else {
+                return Err(format!("no composite component at {}", obj.0));
+            };
+            result.set_component(obj, composite);
         }
         Ok(result)
     }
 }
 
-/// Horizontal composition: given α : F ⇒ G and β : H ⇒ K,
-/// produce β ∘ α : H∘F ⇒ K∘G (Godement product).
+/// Builds only the names of the horizontal composite; no components are computed.
 pub fn horizontal_compose(
     alpha: &NaturalTransformation,
     beta: &NaturalTransformation,
@@ -120,8 +111,8 @@ pub fn horizontal_compose(
     let name = format!("{}⊗{}", alpha.name, beta.name);
     NaturalTransformation::new(
         name,
-        &format!("{}∘{}", beta.source_functor, alpha.source_functor),
-        &format!("{}∘{}", beta.target_functor, alpha.target_functor),
+        format!("{}∘{}", beta.source_functor, alpha.source_functor),
+        format!("{}∘{}", beta.target_functor, alpha.target_functor),
     )
 }
 
@@ -130,21 +121,6 @@ mod tests {
     use super::*;
     use crate::category::*;
     use crate::functor::*;
-
-    fn setup_categories() -> (FiniteCategory, FiniteCategory) {
-        let a = Obj::new("A");
-        let b = Obj::new("B");
-        let mut src = FiniteCategory::new("C", vec![a.clone(), b.clone()]);
-        let f = src.add_morphism("f", &a, &b);
-
-        let x = Obj::new("X");
-        let y = Obj::new("Y");
-        let mut tgt = FiniteCategory::new("D", vec![x.clone(), y.clone()]);
-        let fa = tgt.add_morphism("Fa", &x, &y);
-        let ga = tgt.add_morphism("Ga", &x, &y);
-
-        (src, tgt)
-    }
 
     #[test]
     fn test_natural_transformation_components() {
@@ -180,8 +156,8 @@ mod tests {
     fn test_vertical_composition() {
         let a = Obj::new("A");
         let x = Obj::new("X");
-        let mut cat = FiniteCategory::new("VComp", vec![a.clone()]);
-        let mut tgt = FiniteCategory::new("Tgt", vec![x.clone()]);
+        let cat = FiniteCategory::new("VComp", vec![a.clone()]);
+        let tgt = FiniteCategory::new("Tgt", vec![x.clone()]);
 
         let mut alpha = NaturalTransformation::new("α", "F", "G");
         alpha.set_component(&a, Morphism::id(&x));
