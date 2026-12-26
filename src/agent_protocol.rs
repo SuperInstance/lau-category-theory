@@ -5,11 +5,11 @@
 //! format + behavior contract) is a morphism, and protocol composition is
 //! morphism composition.
 
-use serde::{Serialize, Deserialize};
-use crate::category::{FiniteCategory, Obj, Morphism};
+use crate::category::{FiniteCategory, Morphism, Obj};
 use crate::functor::Functor;
+use crate::limits::{coproduct, product, Coproduct, Product};
 use crate::monad::Monad;
-use crate::limits::{Product, Coproduct, product, coproduct};
+use serde::{Deserialize, Serialize};
 
 /// An agent in the system, identified by name and role.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -20,7 +20,10 @@ pub struct Agent {
 
 impl Agent {
     pub fn new(name: impl Into<String>, role: impl Into<String>) -> Self {
-        Agent { name: name.into(), role: role.into() }
+        Agent {
+            name: name.into(),
+            role: role.into(),
+        }
     }
 
     pub fn to_obj(&self) -> Obj {
@@ -56,7 +59,11 @@ impl Protocol {
     }
 
     pub fn to_morphism(&self) -> Morphism {
-        Morphism::new(&self.name, Obj::new(&self.from_agent), Obj::new(&self.to_agent))
+        Morphism::new(
+            &self.name,
+            Obj::new(&self.from_agent),
+            Obj::new(&self.to_agent),
+        )
     }
 }
 
@@ -102,9 +109,11 @@ impl AgentCategory {
         second: &Protocol,
         name: impl Into<String>,
     ) -> Protocol {
-        assert_eq!(first.to_agent, second.from_agent,
+        assert_eq!(
+            first.to_agent, second.from_agent,
             "Protocols don't chain: {} ends at {}, but {} starts at {}",
-            first.name, first.to_agent, second.name, second.from_agent);
+            first.name, first.to_agent, second.name, second.from_agent
+        );
 
         let composite = Protocol::new(
             name,
@@ -201,11 +210,8 @@ mod tests {
         let m1 = cat.add_protocol(p1);
         let m2 = cat.add_protocol(p2);
 
-        let composite = cat.compose_protocols(
-            &cat.protocols[0].clone(),
-            &cat.protocols[1].clone(),
-            "pipe",
-        );
+        let composite =
+            cat.compose_protocols(&cat.protocols[0].clone(), &cat.protocols[1].clone(), "pipe");
 
         assert_eq!(composite.from_agent, "Alice");
         assert_eq!(composite.to_agent, "Carol");
@@ -265,7 +271,8 @@ mod tests {
         cat.add_protocol(p2);
         cat.add_protocol(p3);
 
-        let comp1 = cat.compose_protocols(&cat.protocols[0].clone(), &cat.protocols[1].clone(), "p2p1");
+        let comp1 =
+            cat.compose_protocols(&cat.protocols[0].clone(), &cat.protocols[1].clone(), "p2p1");
         assert_eq!(comp1.from_agent, "A");
         assert_eq!(comp1.to_agent, "C");
 

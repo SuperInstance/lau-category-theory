@@ -3,8 +3,8 @@
 //! A functor F : C → D maps objects to objects and morphisms to morphisms,
 //! preserving identity and composition (the functor laws).
 
-use serde::{Serialize, Deserialize};
-use crate::category::{FiniteCategory, Obj, Morphism};
+use crate::category::{FiniteCategory, Morphism, Obj};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// A functor between finite categories, defined by its action on objects and morphisms.
@@ -20,7 +20,11 @@ pub struct Functor {
 }
 
 impl Functor {
-    pub fn new(name: impl Into<String>, source: impl Into<String>, target: impl Into<String>) -> Self {
+    pub fn new(
+        name: impl Into<String>,
+        source: impl Into<String>,
+        target: impl Into<String>,
+    ) -> Self {
         Functor {
             name: name.into(),
             source_cat: source.into(),
@@ -60,7 +64,9 @@ impl Functor {
             let id_src = Morphism::id(obj);
             if let Some(f_id) = self.apply_mor(&id_src) {
                 let expected_id = Morphism::id(&self.apply_obj(obj).unwrap());
-                if f_id != expected_id { return false; }
+                if f_id != expected_id {
+                    return false;
+                }
             } else {
                 return false;
             }
@@ -72,7 +78,9 @@ impl Functor {
     pub fn check_composition_law(&self, source: &FiniteCategory, target: &FiniteCategory) -> bool {
         for f in &source.morphisms {
             for g in &source.morphisms {
-                if !g.composable_with(f) { continue; }
+                if !g.composable_with(f) {
+                    continue;
+                }
                 let gf = match source.compose(g, f) {
                     Some(c) => c,
                     None => continue,
@@ -93,7 +101,9 @@ impl Functor {
                     Some(c) => c,
                     None => continue,
                 };
-                if composed.name != f_gf.name { return false; }
+                if composed.name != f_gf.name {
+                    return false;
+                }
             }
         }
         true
@@ -117,7 +127,11 @@ pub struct ContravariantFunctor {
 }
 
 impl ContravariantFunctor {
-    pub fn new(name: impl Into<String>, source: impl Into<String>, target: impl Into<String>) -> Self {
+    pub fn new(
+        name: impl Into<String>,
+        source: impl Into<String>,
+        target: impl Into<String>,
+    ) -> Self {
         ContravariantFunctor {
             name: name.into(),
             source_cat: source.into(),
@@ -156,7 +170,9 @@ impl ContravariantFunctor {
             let id_src = Morphism::id(obj);
             if let Some(f_id) = self.apply_mor(&id_src) {
                 let expected = Morphism::id(&self.apply_obj(obj).unwrap());
-                if *f_id != expected { return false; }
+                if *f_id != expected {
+                    return false;
+                }
             } else {
                 return false;
             }

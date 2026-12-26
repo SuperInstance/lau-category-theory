@@ -10,10 +10,10 @@
 //!   εF ∘ Fη = id_F  (left triangle)
 //!   Gε ∘ ηG = id_G  (right triangle)
 
-use serde::{Serialize, Deserialize};
-use crate::category::{FiniteCategory, Obj, Morphism};
+use crate::category::{FiniteCategory, Morphism, Obj};
 use crate::functor::Functor;
 use crate::natural_transformation::NaturalTransformation;
+use serde::{Deserialize, Serialize};
 
 /// An adjunction between two functors.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -115,7 +115,11 @@ impl Adjunction {
     }
 
     /// Check both triangle identities.
-    pub fn check_triangle_identities(&self, cat_c: &FiniteCategory, cat_d: &FiniteCategory) -> bool {
+    pub fn check_triangle_identities(
+        &self,
+        cat_c: &FiniteCategory,
+        cat_d: &FiniteCategory,
+    ) -> bool {
         self.check_left_triangle(cat_c, cat_d) && self.check_right_triangle(cat_c, cat_d)
     }
 }

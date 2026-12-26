@@ -10,10 +10,10 @@
 //!
 //! Also provides Kleisli composition and bind.
 
-use serde::{Serialize, Deserialize};
-use crate::category::{FiniteCategory, Obj, Morphism};
+use crate::category::{FiniteCategory, Morphism, Obj};
 use crate::functor::Functor;
 use crate::natural_transformation::NaturalTransformation;
+use serde::{Deserialize, Serialize};
 
 /// A monad on a category.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,11 +41,7 @@ impl Monad {
 
     /// Kleisli composition: given f : A → T(B) and g : B → T(C),
     /// produce g >=> f : A → T(C) = μ_C ∘ T(g) ∘ f.
-    pub fn kleisli_compose(
-        &self,
-        f: &Morphism,
-        g: &Morphism,
-    ) -> Morphism {
+    pub fn kleisli_compose(&self, f: &Morphism, g: &Morphism) -> Morphism {
         Morphism::new(
             format!("({}>=>{})", g.name, f.name),
             f.dom.clone(),
@@ -177,7 +173,9 @@ impl Monad {
 
     /// Check all three monad laws.
     pub fn check_monad_laws(&self, cat: &FiniteCategory) -> bool {
-        self.check_left_identity(cat) && self.check_right_identity(cat) && self.check_associativity(cat)
+        self.check_left_identity(cat)
+            && self.check_right_identity(cat)
+            && self.check_associativity(cat)
     }
 }
 

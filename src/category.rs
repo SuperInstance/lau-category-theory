@@ -3,10 +3,10 @@
 //! A category consists of objects, morphisms between objects, an identity morphism
 //! for each object, and associative composition of compatible morphisms.
 
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
-use std::collections::HashMap;
 
 /// A label for an object in a category. We use string identifiers for simplicity
 /// while remaining fully general.
@@ -14,7 +14,9 @@ use std::collections::HashMap;
 pub struct Obj(pub String);
 
 impl Obj {
-    pub fn new(s: impl Into<String>) -> Self { Obj(s.into()) }
+    pub fn new(s: impl Into<String>) -> Self {
+        Obj(s.into())
+    }
 }
 
 impl std::fmt::Display for Obj {
@@ -33,7 +35,11 @@ pub struct Morphism {
 
 impl Morphism {
     pub fn new(name: impl Into<String>, dom: Obj, cod: Obj) -> Self {
-        Morphism { name: name.into(), dom, cod }
+        Morphism {
+            name: name.into(),
+            dom,
+            cod,
+        }
     }
 
     /// Identity morphism for an object.
@@ -86,8 +92,14 @@ impl FiniteCategory {
     /// Define composition: `first ∘ second = result`.
     pub fn set_composition(&mut self, first: &Morphism, second: &Morphism, result: &Morphism) {
         assert!(first.dom == second.cod, "Composition domain mismatch");
-        assert!(result.dom == second.dom && result.cod == first.cod, "Result morphism shape mismatch");
-        self.composition.insert((first.name.clone(), second.name.clone()), result.name.clone());
+        assert!(
+            result.dom == second.dom && result.cod == first.cod,
+            "Result morphism shape mismatch"
+        );
+        self.composition.insert(
+            (first.name.clone(), second.name.clone()),
+            result.name.clone(),
+        );
     }
 
     /// Compose two morphisms: `first ∘ second`.
@@ -119,11 +131,15 @@ impl FiniteCategory {
             let id_cod = Morphism::id(&m.cod);
             // id_cod ∘ m = m
             if let Some(comp) = self.compose(&id_cod, m) {
-                if comp != *m { return false; }
+                if comp != *m {
+                    return false;
+                }
             }
             // m ∘ id_dom = m
             if let Some(comp) = self.compose(m, &id_dom) {
-                if comp != *m { return false; }
+                if comp != *m {
+                    return false;
+                }
             }
         }
         true
@@ -133,9 +149,13 @@ impl FiniteCategory {
     pub fn check_associativity(&self) -> bool {
         for f in &self.morphisms {
             for g in &self.morphisms {
-                if f.dom != g.cod { continue; }
+                if f.dom != g.cod {
+                    continue;
+                }
                 for h in &self.morphisms {
-                    if g.dom != h.cod { continue; }
+                    if g.dom != h.cod {
+                        continue;
+                    }
                     // (f ∘ g) ∘ h = f ∘ (g ∘ h)
                     let fg = match self.compose(f, g) {
                         Some(c) => c,
@@ -262,7 +282,10 @@ mod tests {
         let b = Obj::new("B");
         let c = Obj::new("C");
         let d = Obj::new("D");
-        let mut cat = FiniteCategory::new("AssocTest", vec![a.clone(), b.clone(), c.clone(), d.clone()]);
+        let mut cat = FiniteCategory::new(
+            "AssocTest",
+            vec![a.clone(), b.clone(), c.clone(), d.clone()],
+        );
 
         let f = cat.add_morphism("f", &a, &b);
         let g = cat.add_morphism("g", &b, &c);

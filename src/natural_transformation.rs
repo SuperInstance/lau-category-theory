@@ -4,9 +4,9 @@
 //! object X in C a morphism α_X : F(X) → G(X) such that for every f : X → Y,
 //! α_Y ∘ F(f) = G(f) ∘ α_X (the naturality square).
 
-use serde::{Serialize, Deserialize};
-use crate::category::{FiniteCategory, Obj, Morphism};
+use crate::category::{FiniteCategory, Morphism, Obj};
 use crate::functor::Functor;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// A natural transformation between two functors.
@@ -20,7 +20,11 @@ pub struct NaturalTransformation {
 }
 
 impl NaturalTransformation {
-    pub fn new(name: impl Into<String>, source_fun: impl Into<String>, target_fun: impl Into<String>) -> Self {
+    pub fn new(
+        name: impl Into<String>,
+        source_fun: impl Into<String>,
+        target_fun: impl Into<String>,
+    ) -> Self {
         NaturalTransformation {
             name: name.into(),
             source_functor: source_fun.into(),
@@ -94,7 +98,8 @@ impl NaturalTransformation {
             return Err("Functors don't line up for vertical composition".into());
         }
         let name = format!("{}∘{}", other.name, self.name);
-        let mut result = NaturalTransformation::new(name, &self.source_functor, &other.target_functor);
+        let mut result =
+            NaturalTransformation::new(name, &self.source_functor, &other.target_functor);
         for obj in &source_cat.objects {
             let alpha = self.component(obj);
             let beta = other.component(obj);

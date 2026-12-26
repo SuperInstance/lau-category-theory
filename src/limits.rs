@@ -3,8 +3,8 @@
 //! Limits: products, equalizers, pullbacks.
 //! Colimits: coproducts, coequalizers, pushouts.
 
-use serde::{Serialize, Deserialize};
-use crate::category::{FiniteCategory, Obj, Morphism};
+use crate::category::{FiniteCategory, Morphism, Obj};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 // ─── Products ───────────────────────────────────────────────────────────────
@@ -22,7 +22,11 @@ pub struct Product {
 impl Product {
     pub fn new(object: Obj, proj1: Morphism, proj2: Morphism) -> Self {
         assert!(proj1.dom == object && proj2.dom == object);
-        Product { object, proj1, proj2 }
+        Product {
+            object,
+            proj1,
+            proj2,
+        }
     }
 
     /// Form the pairing morphism <f, g> for the product.
@@ -108,7 +112,10 @@ pub struct Equalizer {
 
 impl Equalizer {
     pub fn new(object: Obj, eq_mor: Morphism) -> Self {
-        Equalizer { object, equalizer_morphism: eq_mor }
+        Equalizer {
+            object,
+            equalizer_morphism: eq_mor,
+        }
     }
 
     /// Verify that f ∘ eq = g ∘ eq in the category.
@@ -126,11 +133,7 @@ impl Equalizer {
 pub fn equalizer(cat: &mut FiniteCategory, f: &Morphism, g: &Morphism) -> Equalizer {
     assert!(f.dom == g.dom && f.cod == g.cod);
     let e_obj = Obj::new(format!("Eq({},{})", f.name, g.name));
-    let eq_mor = cat.add_morphism(
-        format!("eq_{}_{}", f.name, g.name),
-        &e_obj,
-        &f.dom,
-    );
+    let eq_mor = cat.add_morphism(format!("eq_{}_{}", f.name, g.name), &e_obj, &f.dom);
 
     if !cat.objects.contains(&e_obj) {
         cat.objects.push(e_obj.clone());
@@ -171,7 +174,11 @@ pub fn pullback(cat: &mut FiniteCategory, f: &Morphism, g: &Morphism) -> Pullbac
         cat.objects.push(p_obj.clone());
     }
 
-    Pullback { object: p_obj, proj1: p1, proj2: p2 }
+    Pullback {
+        object: p_obj,
+        proj1: p1,
+        proj2: p2,
+    }
 }
 
 // ─── Pushouts ───────────────────────────────────────────────────────────────
@@ -205,7 +212,11 @@ pub fn pushout(cat: &mut FiniteCategory, f: &Morphism, g: &Morphism) -> Pushout 
         cat.objects.push(po_obj.clone());
     }
 
-    Pushout { object: po_obj, inj1: i1, inj2: i2 }
+    Pushout {
+        object: po_obj,
+        inj1: i1,
+        inj2: i2,
+    }
 }
 
 #[cfg(test)]
