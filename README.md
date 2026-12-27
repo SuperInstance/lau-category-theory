@@ -114,6 +114,22 @@ The checks are exhaustive over the finite table, so they say something about tha
 
 Tests cover construction, saving and loading, and compare the category and functor checks with brute force on small monoids.
 
+## Installation
+
+```toml
+[dependencies]
+lau-category-theory = "0.2"
+```
+
+## Links
+
+- API docs: https://docs.rs/lau-category-theory
+- crates.io: https://crates.io/crates/lau-category-theory
+- Sibling crate: [lau-hodge-theory](https://crates.io/crates/lau-hodge-theory)
+- Sibling crate: [lau-algebraic-geometry](https://crates.io/crates/lau-algebraic-geometry)
+- Sibling crate: [lau-dg-algebra](https://crates.io/crates/lau-dg-algebra)
+- Sibling crate: [lau-game-theory-agents](https://crates.io/crates/lau-game-theory-agents)
+
 ## License
 
 MIT
